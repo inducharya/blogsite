@@ -1,0 +1,110 @@
+#include <WiFi.h>
+
+// Wi-Fi credentials
+const char* ssid = “Rangana23500D”;
+const char* password = "12345678”;
+
+// Ultrasonic sensor pins
+#define TRIG1 13
+#define ECHO1 12
+
+#define TRIG2 14
+#define ECHO2 27
+
+#define TRIG3 26
+#define ECHO3 25
+
+#define BUZZER 33
+
+WiFiServer server(80);
+
+// Function to read distance from ultrasonic sensor
+long readDistanceCM(int trigPin, int echoPin) {
+  digitalWrite(trigPin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trigPin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trigPin, LOW);
+  long duration = pulseIn(echoPin, HIGH, 30000);
+  long distance = duration * 0.034 / 2;
+  return distance;
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(TRIG1, OUTPUT); pinMode(ECHO1, INPUT);
+  pinMode(TRIG2, OUTPUT); pinMode(ECHO2, INPUT);
+  pinMode(TRIG3, OUTPUT); pinMode(ECHO3, INPUT);
+  pinMode(BUZZER, OUTPUT); digitalWrite(BUZZER, LOW);
+
+  WiFi.begin(ssid, password);
+  Serial.print("Connecting to WiFi");
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println("\nConnected to WiFi!");
+  Serial.print("ESP32 IP: "); Serial.println(WiFi.localIP());
+
+  server.begin();
+}
+
+void loop() {
+  WiFiClient client = server.available();
+
+  long d1 = readDistanceCM(TRIG1, ECHO1);
+  long d2 = readDistanceCM(TRIG2, ECHO2);
+  long d3 = readDistanceCM(TRIG3, ECHO3);
+
+  String basket1Status = (d1 < 10) ? "FILLED" : "EMPTY";
+  String basket2Status = (d2 < 10) ? "FILLED" : "EMPTY";
+  String basket3Status = (d3 < 10) ? "FILLED" : "EMPTY";
+
+  bool buzzerOn = (d1 < 10 || d2 < 10 || d3 < 10);
+  digitalWrite(BUZZER, buzzerOn ? HIGH : LOW);
+
+  if (client) {
+    Serial.println("New Client Connected");
+
+    String request = client.readStringUntil('\r');
+    client.flush();
+
+    client.println("HTTP/1.1 200 OK");
+    client.println("Content-Type: text/html");
+    client.println("Connection: close");
+    client.println();
+
+    // HTML and CSS
+    client.println("<!DOCTYPE html><html><head><meta charset='UTF-8'>");
+    client.println("<title>ESP32 Basket Monitor</title>");
+    client.println("<meta name='viewport' content='width=device-width, initial-scale=1.0'>");
+    client.println("<meta http-equiv='refresh' content='2'>"); // Auto-refresh
+    client.println("<style>");
+    client.println("body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }");
+    client.println("h2 { color: #333; text-align: center; }");
+    client.println(".container { display: flex; flex-direction: column; align-items: center; gap: 20px; max-width: 500px; margin: auto; }");
+    client.println(".card { background: #fff; border-radius: 10px; padding: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 100%; }");
+    client.println(".card p { margin: 0; font-size: 18px; }");
+    client.println(".filled { color: green; font-weight: bold; }");
+    client.println(".empty { color: gray; font-weight: bold; }");
+    client.println(".buzzer-on { color: red; font-weight: bold; }");
+    client.println(".buzzer-off { color: green; font-weight: bold; }");
+    client.println("</style></head><body>");
+
+    client.println("<h2>Basket Fill Monitor</h2>");
+    client.println("<div class='container'>");
+
+    client.println("<div class='card'><p>🧺 <strong>Basket 1:</strong> <span class='" + String(d1 < 10 ? "filled" : "empty") + "'>" + basket1Status + "</span> (" + String(d1) + " cm)</p></div>");
+    client.println("<div class='card'><p>🧺 <strong>Basket 2:</strong> <span class='" + String(d2 < 10 ? "filled" : "empty") + "'>" + basket2Status + "</span> (" + String(d2) + " cm)</p></div>");
+    client.println("<div class='card'><p>🧺 <strong>Basket 3:</strong> <span class='" + String(d3 < 10 ? "filled" : "empty") + "'>" + basket3Status + "</span> (" + String(d3) + " cm)</p></div>");
+
+    client.println("<div class='card'><p>🔔 <strong>Buzzer:</strong> <span class='" + String(buzzerOn ? "buzzer-on" : "buzzer-off") + "'>" + String(buzzerOn ? "ON" : "OFF") + "</span></p></div>");
+
+    client.println("</div></body></html>");
+    client.stop();
+    Serial.println("Client disconnected");
+  }
+
+  delay(200);
+}
